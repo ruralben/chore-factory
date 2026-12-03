@@ -4,12 +4,6 @@
  "live": true,
  "tasks": [
   {
-   "t": "Engine & cabin air filters",
-   "i": "2019 Subaru Impreza Limited",
-   "d": "2026-09-26",
-   "s": "2026-11-30"
-  },
-  {
    "t": "Clarifier + phosphate remover",
    "i": "Hot Springs Flash",
    "d": "2026-12-04",
@@ -139,6 +133,12 @@
    "t": "Clean filter",
    "i": "Comfee Dehumidifier",
    "d": "2027-10-31",
+   "s": ""
+  },
+  {
+   "t": "Engine & cabin air filters",
+   "i": "2019 Subaru Impreza Limited",
+   "d": "2027-12-02",
    "s": ""
   },
   {

@@ -140,6 +140,7 @@ button{font:inherit; color:inherit}
 @media (max-width:620px){
   .due-row{grid-template-columns:6px 1fr auto; row-gap:0}
   .due-row .t-acts{grid-column:2 / -1; padding:0 14px 9px}
+  .due-row .amt{padding-right:12px}
 }
 .due-row.s-overdue .stripe{background:var(--red)}
 .due-row.s-soon .stripe{background:var(--amber)}
@@ -377,6 +378,12 @@ dialog::backdrop{background:rgba(12,15,12,.45)}
 }
 .floor{display:grid; gap:0; border-bottom:1px solid var(--rule-2)}
 .floor:last-child{border-bottom:0}
+@media (max-width:620px){
+  .floor--multi{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+  .floor--multi .room{border-bottom:1px solid var(--rule)}
+  .floor--multi .room:last-child:nth-child(odd){grid-column:1 / -1}
+  .spec dt{white-space:normal}
+}
 @media (min-width:700px){
   .floor--2{grid-template-columns:1fr 1fr}
   .floor--3{grid-template-columns:1fr 1fr 1fr}
@@ -682,7 +689,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
   <header class="mast">
     <div class="name">
       <h1>Chore Factory</h1>
-      <p class="byline">by Ben Winchester. November, 2026.</p>
+      <p class="byline">by Ben Winchester. December, 2026.</p>
       <div class="sub" id="sub">Loading&hellip;</div>
     </div>
     <div class="mast-actions">
@@ -1605,7 +1612,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     return d.toLocaleDateString("en-US",{month:"numeric",day:"numeric",year:"2-digit"});
   }
   function daysLabel(d){
-    if(d < 60) return Math.round(d) + " days";
+    if(d < 60) return Math.round(d) + (Math.round(d) === 1 ? " day" : " days");
     if(d < 700) return Math.round(d/30.44) + " mo";
     var y = d/365.25;
     return (Math.round(y*10)/10).toString().replace(/\.0$/,"") + " yr";
@@ -1666,7 +1673,8 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
                amt: rem >= 0 ? num(rem) + " " + asset.unit + " to go" : num(-rem) + " " + asset.unit + " over" };
     }
     if(task.intervalDays > 0 && task.lastDate){
-      var dueMs = parseISO(task.lastDate).getTime() + task.intervalDays * DAY;
+      var dueD = parseISO(task.lastDate); dueD.setDate(dueD.getDate() + task.intervalDays);   /* calendar days: a clock change must not move it */
+      var dueMs = dueD.getTime();
       var dRem = Math.round((dueMs - todayMs()) / DAY);
       var d = new Date(dueMs);
       /* Close in, the exact day is what you act on; further out, the month
@@ -1674,7 +1682,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
       var alt = { daysLeft: dRem,
                   dueLabel: "due " + (Math.abs(dRem) <= 31 ? fmtDate(isoOf(d))
                     : d.toLocaleDateString("en-US",{month:"short",year:"numeric"})),
-                  amt: dRem >= 0 ? daysLabel(dRem) + " to go" : daysLabel(-dRem) + " over" };
+                  amt: dRem === 0 ? "due today" : (dRem > 0 ? daysLabel(dRem) + " to go" : daysLabel(-dRem) + " over") };
       if(!best || alt.daysLeft < best.daysLeft) best = alt;
     }
     if(!best){
@@ -1685,7 +1693,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     /* "Due soon" has to scale with the cycle: the last quarter of it, capped at
        two months. A flat window would mark a 10-day job due the day you did it. */
     var soonAt = Math.min(60, Math.max(2, (task.intervalDays || 365) * 0.25));
-    best.state = best.daysLeft <= 0 ? "overdue" : (best.daysLeft <= soonAt ? "soon" : "ok");
+    best.state = best.daysLeft < 0 ? "overdue" : (best.daysLeft <= soonAt ? "soon" : "ok");
     best.label = best.state === "overdue" ? "Overdue" : (best.state === "soon" ? "Due soon" : "On track");
     return best;
   }
@@ -2219,7 +2227,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
       '<div class="floors">';
     levels.forEach(function(f){
       h += '<div class="lvl">' + esc(f.name) + "</div>";
-      h += '<div class="floor" style="grid-template-columns:repeat(' +
+      h += '<div class="floor' + (f.rooms.length > 1 ? ' floor--multi' : '') + '" style="grid-template-columns:repeat(' +
         Math.min(f.rooms.length, 4) + ',minmax(0,1fr))">';
       f.rooms.forEach(function(rm){
         var its = placed[rm] || [];
@@ -3647,6 +3655,9 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
   /* Paired tasks are ones always done together — one tap logs both. */
   function markDone(taskId){
     var t = taskById(taskId); if(!t) return;
+    /* a mileage chore needs today's reading, so ask for it instead of assuming the last one */
+    var own = assetById(t.assetId);
+    if(t.intervalMiles > 0 && own && own.unit && !t.pairedWith && !t.resetsHistoryOf) return openLog(taskId);
     var list = [t], p = t.pairedWith ? taskById(t.pairedWith) : null;
     if(p) list.push(p);
     var date = todayISO(), chain = Promise.resolve();
@@ -3716,7 +3727,10 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     $("logSub").textContent = (a ? a.name : "") + " · " + intervalLabel(t, a);
     $("logDate").value = todayISO();
     $("logReadWrap").hidden = !(a && a.unit);
-    $("logRead").value = (a && a.reading != null) ? a.reading : "";
+    /* never filled in: an old reading left in the box was being saved as today's */
+    $("logRead").value = "";
+    $("logRead").placeholder = (a && a.reading != null) ? "last " + num(a.reading) : "";
+    $("logRead").required = !!(a && a.unit && t.intervalMiles > 0);
     $("logRead").previousElementSibling.textContent = (a && a.unit === "hr") ? "Hours" : "Odometer";
     $("logNote").value = "";
     $("logHint").textContent = t.note ? t.note : "";

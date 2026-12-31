@@ -581,6 +581,7 @@ dialog::backdrop{background:rgba(12,15,12,.45)}
 .sync-msg.is-good{background:var(--green-soft); border-color:var(--green-line); color:var(--green)}
 .xwrap{position:relative; display:flex}
 .xwrap input{flex:1; padding-right:34px}
+.xwrap input.masked{-webkit-text-security:disc}
 .xbtn{position:absolute; right:4px; top:50%; transform:translateY(-50%); width:26px; height:26px;
   border:0; background:none; color:var(--ink-3); cursor:pointer; font-size:17px; line-height:1; border-radius:3px}
 .xbtn:hover{color:var(--ink); background:var(--panel-2)}
@@ -748,7 +749,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
 </div>
 
 <dialog id="dlgSync">
-  <form method="dialog">
+  <div>
     <div class="d-hd"><h4>Saving to GitHub</h4><p>Encrypted in ruralben/chore-factory</p></div>
     <div class="d-body">
       <div class="sync-msg" id="syncMsg"></div>
@@ -756,7 +757,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
       <div class="sync-sec" id="syncKeySec" hidden>
         <h5>Open your data</h5>
         <p>This device doesn't have your Chore Factory link yet. Paste the full link, the one ending in <code>#k=&hellip;</code>.</p>
-        <div class="xwrap"><input type="text" id="syncKeyIn" autocomplete="off" spellcheck="false" aria-label="Chore Factory link">
+        <div class="xwrap"><input type="text" class="masked" id="syncKeyIn" autocomplete="off" spellcheck="false" aria-label="Chore Factory link">
           <button type="button" class="xbtn" data-clear="syncKeyIn" aria-label="Clear">&times;</button></div>
         <div class="sync-row"><button type="button" class="btn btn--sm btn--primary" id="syncKeyGo">Open</button></div>
       </div>
@@ -776,7 +777,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
             <li>Under <b>Permissions</b>, set <b>Contents</b> to <b>Read and write</b>. Nothing else.</li>
             <li>Generate it, copy it, and paste it here.</li>
           </ol>
-          <div class="xwrap"><input type="password" id="syncTokIn" autocomplete="off" spellcheck="false" aria-label="GitHub key">
+          <div class="xwrap"><input type="text" class="masked" id="syncTokIn" autocomplete="off" spellcheck="false" aria-label="GitHub key">
             <button type="button" class="xbtn" data-clear="syncTokIn" aria-label="Clear">&times;</button></div>
           <div class="sync-row"><button type="button" class="btn btn--sm btn--primary" id="syncTokGo">Connect</button></div>
         </div>
@@ -787,13 +788,18 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
         <p>Your link carries the key that unlocks the data. Anyone who has it can read your inventory, so share it only with your own devices or family.</p>
         <div class="sync-row"><button type="button" class="btn btn--sm" id="syncCopy">Copy my link</button></div>
       </div>
+      <div class="sync-sec" id="syncLockSec" hidden>
+        <h5>Lock this device</h5>
+        <p>Removes your link and GitHub key from this browser only. To open it here again you need your full link, and to save you need a new GitHub key.</p>
+        <div class="sync-row"><button type="button" class="btn btn--sm btn--ghost" id="syncLock">Lock this device</button></div>
+      </div>
     </div>
     <div class="d-ft">
       <button type="button" class="btn btn--sm btn--ghost" id="syncRetry" hidden>Try saving again</button>
       <span class="spacer"></span>
-      <button class="btn" value="cancel">Close</button>
+      <button type="button" class="btn" id="syncClose">Close</button>
     </div>
-  </form>
+  </div>
 </dialog>
 
 <div id="printsheet" aria-hidden="true"></div>
@@ -1417,6 +1423,15 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
   }};
 
   /* ---------- for the sync panel ---------- */
+  /* Locked: stop saving, drop the key from the address so a reload cannot bring it back. */
+  function leave(){
+    clearTimeout(timer); clearTimeout(retryTimer); pending = []; dataKey = ""; cryptoKey = null;
+    history.replaceState(null, "", location.pathname + location.search);
+    location.reload();
+  }
+  window.addEventListener("storage", function(e){   /* locked in another tab */
+    if(e.key === K_KEY && !e.newValue && dataKey) leave();
+  });
   window.CFSync = {
     onConfig:function(f){ configListeners.push(f); if(config) f(JSON.parse(config)); },
     onStatus:function(f){ statusListeners.push(f); f(status); },
@@ -1438,6 +1453,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
       });
     },
     forgetToken:function(){ ls(K_TOKEN, null); setStatus("readonly"); },
+    forgetDevice:function(){ ls(K_KEY, null); ls(K_TOKEN, null); ls(K_PENDING, null); ls("cf-shut", null); leave(); },
     setKey:function(t){
       var k = keyFromText(t);
       if(!k) return Promise.reject({code:"bad_key"});
@@ -1488,6 +1504,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     var st = S.status();
     $("syncKeySec").hidden = S.hasKey() && st.detail !== "wrong_key" && st.detail !== "bad_key";
     $("syncLinkSec").hidden = !S.hasKey() || st.detail === "wrong_key";
+    $("syncLockSec").hidden = !S.hasKey();
     $("syncTokOn").hidden = !S.hasToken();
     $("syncTokOff").hidden = S.hasToken();
     $("syncRetry").hidden = !(st.state === "error" && S.pendingCount());
@@ -1529,6 +1546,16 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     });
   });
   $("syncRetry").addEventListener("click", function(){ S.retry(); });
+  $("syncClose").addEventListener("click", function(){ $("dlgSync").close(); });
+  [["syncKeyIn","syncKeyGo"],["syncTokIn","syncTokGo"]].forEach(function(p){
+    $(p[0]).addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); $(p[1]).click(); } });
+  });
+  $("syncLock").addEventListener("click", function(){
+    if(!confirm(S.pendingCount()
+      ? "Some changes haven't reached GitHub yet and will be lost. Lock this device anyway?"
+      : "Lock this device? You will need your full link to open Chore Factory here again.")) return;
+    S.forgetDevice();
+  });
   /* Opened without the key, or with the wrong one: show the window straight away. */
   S.onStatus(function(st){
     if(st.state === "error" && /^(no_key|wrong_key|bad_key)$/.test(st.detail) && !$("dlgSync").open){
@@ -3597,7 +3624,6 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
   /* The canonical toggle from 1.Claude\_standard-wrapper.html. Light is the
      default and nothing here reads the OS setting. */
   (function(){
-    var KEY = "bw-theme-chorefactory";
     var SUN = "\u2600", MOON = "\u263e";
     var root = document.documentElement,
         btn = $("theme-toggle"),
@@ -3609,15 +3635,10 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
       glyph.textContent = dark ? SUN : MOON;
       btn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
     }
-    try {
-      var saved = localStorage.getItem(KEY);
-      if(saved === "dark" || saved === "light") root.setAttribute("data-theme", saved);
-    } catch(e){}
     paint();
     btn.addEventListener("click", function(){
       var next = current() === "dark" ? "light" : "dark";
       root.setAttribute("data-theme", next);
-      try { localStorage.setItem(KEY, next); } catch(e){}
       paint();
     });
   })();

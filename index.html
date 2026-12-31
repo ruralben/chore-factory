@@ -3815,6 +3815,8 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
       resetsHistoryOf: (t && t.resetsHistoryOf) || "",
       order: t ? (t.order || 0) : (tasksFor(ctx.task.assetId).length + 1) * 10
     };
+    /* keep what the window has no box for, such as the printout group */
+    if(t) body = Object.assign(stripId(t), body);
     var wasDate = t ? t.lastDate : "", wasRead = t ? t.lastReading : null;
     save("tasks/" + (t ? t.id : newId("tk")), body).then(function(){
       /* a corrected reading also corrects that day's history entry */

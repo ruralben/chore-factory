@@ -1897,9 +1897,9 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
                 esc(t.name) + "</button>" +
                 (t.note ? '<div class="t-meta">' + esc(t.note) + "</div>" : "") +
                 (resetTargets(t).length
-                  ? '<div class="t-meta"><span class="pair">resets ' +
+                  ? '<div class="t-meta"><span class="pair">restarts ' +
                     esc(resetTargets(t).map(function(x){ return x.name; }).join(" + ")) +
-                    " history</span></div>" : "") +
+                    "</span></div>" : "") +
                 (trail.length ? '<div class="t-meta t-trail">before that ' +
                   esc(trail.join(" · ")) + "</div>" : "") + "</div>" +
               '<div class="t-right"><span class="t-amt t-rec">' +
@@ -3672,28 +3672,23 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
                                             date:date, reading:reading, note:"", ts:Date.now()});
       });
     });
-    /* Replacing the part starts its upkeep over: the old rinse log belongs to
-       the old filter. The replacement's own history is what survives. */
-    chain.then(function(){
-      var targets = resetTargets(t);
-      if(!targets.length) return null;
-      var c = Promise.resolve();
-      targets.forEach(function(target){
-        c = c.then(function(){
-          return Promise.all(S.logs.filter(function(l){ return l.taskId === target.id; })
-            .map(function(l){ return S.db.doc("logs/" + l.id).delete(); }));
-        }).then(function(){
-          return save("tasks/" + target.id,
-            Object.assign(stripId(target), {lastDate:date, snoozeUntil:""}));
-        });
-      });
-      return c.then(function(){
-        return targets.map(function(x){ return x.name; }).join(" + ");
-      });
-    }).then(function(reset){
+    chain.then(function(){ return restartTargets(t, date); })
+    .then(function(reset){
       toast("Done — " + list.map(function(x){ return x.name; }).join(" + ") +
-        (reset ? " · " + reset + " history cleared" : ""));
+        (reset ? " · " + reset + " restarted" : ""));
     }).catch(function(){});
+  }
+  /* Replacing a part starts its upkeep over: the clock restarts on the chores it
+     names, and their past dates stay. A backdated entry never moves one earlier. */
+  function restartTargets(t, date){
+    var targets = resetTargets(t).filter(function(x){ return !x.lastDate || x.lastDate <= date; });
+    var c = Promise.resolve();
+    targets.forEach(function(x){
+      c = c.then(function(){
+        return save("tasks/" + x.id, Object.assign(stripId(x), {lastDate:date, snoozeUntil:""}));
+      });
+    });
+    return c.then(function(){ return targets.map(function(x){ return x.name; }).join(" + "); });
   }
   function postpone(taskId){
     var t = taskById(taskId); if(!t) return;
@@ -3754,7 +3749,8 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
           return save("assets/" + a.id, Object.assign(stripId(a), {reading:reading, readingDate:date}));
         }
       })
-      .then(function(){ toast("Logged — " + t.name); })
+      .then(function(){ return restartTargets(t, date); })
+      .then(function(reset){ toast("Logged — " + t.name + (reset ? " · " + reset + " restarted" : "")); })
       .catch(function(){});
   });
 

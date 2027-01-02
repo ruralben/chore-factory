@@ -1278,7 +1278,8 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
       var t = tasks[tid], a = assets[t.assetId || ""];
       if(!a || a.stored) return;
       var best = null, iv = t.intervalDays || 0, last = day(t.lastDate);
-      if(iv > 0 && last) best = addDays(last, pyRound(iv));
+      if(t.dueOn) best = day(t.dueOn);          /* set by the chore this one follows */
+      else if(iv > 0 && last) best = addDays(last, pyRound(iv));
       var mi = t.intervalMiles || 0;
       if(mi > 0 && a.unit && t.lastReading !== null && t.lastReading !== undefined &&
          a.reading !== null && a.reading !== undefined){
@@ -1672,8 +1673,9 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
                  est.toLocaleDateString("en-US",{month:"short",year:"numeric"}),
                amt: rem >= 0 ? num(rem) + " " + asset.unit + " to go" : num(-rem) + " " + asset.unit + " over" };
     }
-    if(task.intervalDays > 0 && task.lastDate){
-      var dueD = parseISO(task.lastDate); dueD.setDate(dueD.getDate() + task.intervalDays);   /* calendar days: a clock change must not move it */
+    if(task.dueOn || (task.intervalDays > 0 && task.lastDate)){
+      var dueD = parseISO(task.dueOn || task.lastDate);   /* dueOn: set by the chore this one follows */
+      if(!task.dueOn) dueD.setDate(dueD.getDate() + task.intervalDays);   /* calendar days: a clock change must not move it */
       var dueMs = dueD.getTime();
       var dRem = Math.round((dueMs - todayMs()) / DAY);
       var d = new Date(dueMs);
@@ -1917,6 +1919,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
             (st.dueLabel ? " · " + esc(st.dueLabel) : "") +
             (t.note ? " · " + esc(t.note) : "") +
             (pairName(t) ? ' · <span class="pair">always with ' + esc(pairName(t)) + "</span>" : "") +
+            (followName(t) ? ' · <span class="pair">then ' + esc(followName(t)) + "</span>" : "") +
             "</div></div>" +
             '<div class="t-right"><span class="t-amt">' + esc(st.amt) + "</span>" +
             actionsHTML(t) + "</div></li>";
@@ -3666,13 +3669,14 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
       var reading = (a && a.unit) ? a.reading : null;
       chain = chain.then(function(){
         return save("tasks/" + tk.id, Object.assign(stripId(tk),
-          {lastDate:date, lastReading:reading, snoozeUntil:""}));
+          {lastDate:date, lastReading:reading, snoozeUntil:"", dueOn:""}));
       }).then(function(){
         return save("logs/" + newId("lg"), {taskId:tk.id, assetId:tk.assetId, name:tk.name,
                                             date:date, reading:reading, note:"", ts:Date.now()});
       });
     });
     chain.then(function(){ return restartTargets(t, date); })
+    .then(function(reset){ return startFollowers(list, date).then(function(){ return reset; }); })
     .then(function(reset){
       toast("Done — " + list.map(function(x){ return x.name; }).join(" + ") +
         (reset ? " · " + reset + " restarted" : ""));
@@ -3685,11 +3689,24 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     var c = Promise.resolve();
     targets.forEach(function(x){
       c = c.then(function(){
-        return save("tasks/" + x.id, Object.assign(stripId(x), {lastDate:date, snoozeUntil:""}));
+        return save("tasks/" + x.id, Object.assign(stripId(x), {lastDate:date, snoozeUntil:"", dueOn:""}));
       });
     });
     return c.then(function(){ return targets.map(function(x){ return x.name; }).join(" + "); });
   }
+  /* "Then the other one, so many days later": doing a chore sets when its follower is due. */
+  function startFollowers(done, date){
+    var c = Promise.resolve();
+    done.forEach(function(t){
+      var x = t.followUp && taskById(t.followUp.task);
+      if(!x || (x.lastDate && x.lastDate > date)) return;     /* already done since */
+      var d = parseISO(date); d.setDate(d.getDate() + t.followUp.days);
+      var on = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+      c = c.then(function(){ return save("tasks/" + x.id, Object.assign(stripId(x), {dueOn:on, snoozeUntil:""})); });
+    });
+    return c;
+  }
+  function followName(t){ var x = t.followUp && taskById(t.followUp.task); return x ? x.name + " " + daysLabel(t.followUp.days) + " later" : ""; }
   function postpone(taskId){
     var t = taskById(taskId); if(!t) return;
     var until = addMonths(t.snoozeUntil, 1);
@@ -3739,7 +3756,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     var reading = (a && a.unit && readRaw !== "") ? Number(readRaw) : null;
     var note = $("logNote").value.trim();
 
-    save("tasks/" + t.id, Object.assign(stripId(t), {lastDate:date, lastReading:reading, snoozeUntil:""}))
+    save("tasks/" + t.id, Object.assign(stripId(t), {lastDate:date, lastReading:reading, snoozeUntil:"", dueOn:""}))
       .then(function(){
         return save("logs/" + newId("lg"), {taskId:t.id, assetId:t.assetId, name:t.name,
                                             date:date, reading:reading, note:note, ts:Date.now()});
@@ -3750,6 +3767,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
         }
       })
       .then(function(){ return restartTargets(t, date); })
+      .then(function(reset){ return startFollowers([t], date).then(function(){ return reset; }); })
       .then(function(reset){ toast("Logged — " + t.name + (reset ? " · " + reset + " restarted" : "")); })
       .catch(function(){});
   });
@@ -3832,6 +3850,8 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     /* keep what the window has no box for, such as the printout group */
     if(t) body = Object.assign(stripId(t), body);
     var wasDate = t ? t.lastDate : "", wasRead = t ? t.lastReading : null;
+    /* a new date or schedule typed here replaces a date set by another chore */
+    if(t && (body.lastDate !== wasDate || body.intervalDays !== (t.intervalDays || 0))) body.dueOn = "";
     save("tasks/" + (t ? t.id : newId("tk")), body).then(function(){
       /* a corrected reading also corrects that day's history entry */
       if(!t || body.lastDate !== wasDate || body.lastReading == null || body.lastReading === wasRead) return null;

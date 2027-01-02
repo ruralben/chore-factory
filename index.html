@@ -844,7 +844,7 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
           <label for="tkEvery">Every &mdash; time</label>
           <div style="display:flex; gap:6px">
             <input type="number" id="tkEvery" step="1" min="0" inputmode="numeric" placeholder="6" style="flex:1">
-            <select id="tkUnit" style="width:auto"><option value="7">weeks</option><option value="30.44" selected>months</option><option value="365.25">years</option></select>
+            <select id="tkUnit" style="width:auto"><option value="1">days</option><option value="7">weeks</option><option value="30.44" selected>months</option><option value="365.25">years</option></select>
           </div>
         </div>
       </div>
@@ -3768,8 +3768,10 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     var days = t ? (t.intervalDays || 0) : 0;
     if(days && days % 7 === 0 && days < 60){ $("tkUnit").value = "7"; $("tkEvery").value = days/7; }
     else if(days >= 360 && Math.abs(days/365.25 - Math.round(days/365.25)) < 0.05){ $("tkUnit").value = "365.25"; $("tkEvery").value = Math.round(days/365.25); }
-    else if(days){ $("tkUnit").value = "30.44"; $("tkEvery").value = Math.round(days/30.44); }
+    else if(days && Math.round(Math.round(days/30.44) * 30.44) === days){ $("tkUnit").value = "30.44"; $("tkEvery").value = Math.round(days/30.44); }
+    else if(days){ $("tkUnit").value = "1"; $("tkEvery").value = days; }
     else { $("tkUnit").value = "30.44"; $("tkEvery").value = ""; }
+    ctx.task.every = $("tkEvery").value + "|" + $("tkUnit").value;
     $("tkDate").value = (t && t.lastDate) ? t.lastDate : "";
     $("tkReadWrap").hidden = !(a && a.unit);
     $("tkRead").value = (t && t.lastReading != null) ? t.lastReading : "";
@@ -3812,6 +3814,8 @@ ul.ps-tasks .d{font-family:"Barlow", system-ui, sans-serif; white-space:nowrap; 
     var a = assetById(ctx.task.assetId);
     var every = Number($("tkEvery").value);
     var days = every > 0 ? Math.round(every * Number($("tkUnit").value)) : 0;
+    /* left alone, the schedule stays exactly as it was */
+    if(t && ctx.task.every === $("tkEvery").value + "|" + $("tkUnit").value) days = t.intervalDays || 0;
     var body = {
       assetId: ctx.task.assetId,
       name: ($("tkName").value || "Untitled").trim(),
